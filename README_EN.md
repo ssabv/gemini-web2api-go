@@ -90,7 +90,7 @@ The projects most often compared with this one are the Python [Sophomoresty/gemi
   into `completion_tokens`
 
 **Models**
-- `gemini-3.6-flash` and `gemini-3.5-flash-lite` work anonymously, web search included (anonymously both are actually 3.5 Flash-Lite, see [Models](#models))
+- `gemini-3.6-flash` and `gemini-3.5-flash-lite` work anonymously, web search included (anonymously `gemini-3.6-flash` goes through the web app's Auto, which sends each question to 4 Hydrogen or 3.5 Flash-Lite, see [Models](#models))
 - `gemini-4-hydrogen` works with any Google account's cookie (free accounts included)
 - `gemini-4-neon` (successor of 3.1 Pro) and `gemini-4-carbon` (formerly 4 Argon) need a cookie from a paid / Ultra account
 - Every model has a `-thinking` variant (extended thinking), available with a cookie
@@ -244,6 +244,24 @@ Every OpenAI-compatible client (Cherry Studio / ChatBox / Open WebUI / dify / Cu
 
 There is also an unauthenticated health check at `GET /` returning `{"status":"ok","version":…,"models":[…]}`.
 
+### Native file attachments
+
+Chat Completions accepts `file`; Responses accepts `input_file`. Documents (including PDF, Word, Excel and PowerPoint), text/code, archives and audio are uploaded with their original bytes and filenames, without extraction, transcoding or embedding in the prompt. The gateway does not reject file extensions; whether a format can be analyzed is determined by Gemini. A signed-in account is required. Supply raw base64 or a base64 data URL. Optional `mime_type` is supported; otherwise the type is inferred from the filename and content. `file_id` / `file_url` are not supported.
+
+Local JSON limits: 10 attachments per request across all messages and types, 50 MiB total decoded attachment bytes, and 50 MiB per `file`. Existing `image_url` / `video_url` inputs retain their 12 MiB / 50 MiB per-item limits. These are gateway limits; Gemini account, format and context limits still apply. Chat also accepts `input_audio: {format: "wav" | "mp3", data: "<base64>"}`.
+
+Gemini-format `inlineData` accepts general file MIME types with an optional `displayName`; a filename is inferred from MIME when omitted. Remote `fileData` remains image/video only; use `inlineData` for other types. This project does not implement Google's Files API.
+
+```json
+{"model":"gemini-4-neon-thinking","messages":[{"role":"user","content":[
+  {"type":"text","text":"Read the attached source and template."},
+  {"type":"file","file":{"filename":"source.txt","file_data":"data:text/plain;base64,aGVsbG8="}},
+  {"type":"file","file":{"filename":"template.md","file_data":"data:text/markdown;base64,IyBUZW1wbGF0ZQ=="}}
+]}]}
+```
+
+Responses: `{"type":"input_file","filename":"source.txt","file_data":"data:text/plain;base64,aGVsbG8="}`.
+
 ## Gemini native API
 
 The same port also speaks the Google Gemini API format, for clients that only talk Google's wire format (Google's
@@ -344,18 +362,20 @@ The frontend is a single HTML file and Chart.js is embedded in the binary, **not
 
 Models follow the Gemini web app's model picker (the list comes from `batchexecute?rpcids=otAQ7b`). Upstream reshuffled in 2026-11:
 a paid account's picker now lists **Auto (3.5 Flash-Lite) / 4 Hydrogen / 4 Neon / 4 Carbon**. 4 Neon took over 3.1 Pro's slot,
-4 Carbon is 4 Argon renamed, and 3.6 Flash is gone. What each identity actually gets (measured 2026-11-19):
+4 Carbon is 4 Argon renamed, and 3.6 Flash is gone. The 2026-11-30 web redesign left free accounts and anonymous users with a single "Auto" entry. What each identity actually gets (measured 2026-11-19 / 11-30):
 
 | Identity | Flash route (`gemini-3.6-flash` / `gemini-4-hydrogen`) | `gemini-4-neon` | `gemini-4-carbon` |
 |---|---|---|---|
-| Anonymous | 3.5 Flash-Lite | not exposed | not exposed |
+| Anonymous | `gemini-3.6-flash` goes through Auto: 4 Hydrogen or 3.5 Flash-Lite depending on the question; `gemini-4-hydrogen` not exposed | not exposed | not exposed |
 | Free account cookie | **4 Hydrogen** (no High tier for thinking) | unverified (on 11-17 a free account's request hung until timeout) | switched to 4 Hydrogen |
 | Paid / Ultra account cookie | **4 Hydrogen** (thinking is the High tier) | **4 Neon** | **4 Carbon** |
 
+The same request parameters get different models anonymously and signed in; the project switches them depending on whether a cookie is attached. `gemini-3.5-flash-lite` is always 3.5 Flash-Lite anonymously, but a free account's cookie gets 4 Hydrogen; if you want Flash-Lite while the pool has accounts, turn on anonymous-first (`anon_first`).
+
 | Model | Description |
 |---|---|
-| `gemini-3.6-flash` | Default. Actually 3.5 Flash-Lite when anonymous, 4 Hydrogen with a cookie |
-| `gemini-3.5-flash-lite` | Fast and lightweight |
+| `gemini-3.6-flash` | Default. Anonymously it goes through the web app's Auto (4 Hydrogen or 3.5 Flash-Lite, picked per question); 4 Hydrogen with a cookie |
+| `gemini-3.5-flash-lite` | Fast and lightweight. Actually 4 Hydrogen with a free account's cookie |
 | `gemini-4-hydrogen` | 4 Hydrogen, **needs a cookie** (free accounts work) |
 | `gemini-3.8-flash` | Legacy name, same route as `gemini-4-hydrogen`. `gemini-3.7-flash` remains an alias |
 | `gemini-4-carbon` | 4 Carbon (most complex work; renamed upstream from 4 Argon), **needs a cookie from a PAID/Ultra Gemini account** (free accounts get switched to 4 Hydrogen) |
@@ -365,7 +385,7 @@ a paid account's picker now lists **Auto (3.5 Flash-Lite) / 4 Hydrogen / 4 Neon 
 | `gemini-3.6-flash-thinking` | Flash route with extended thinking; **needs a cookie** |
 | `gemini-3.5-flash-lite-thinking` | 3.5 Flash-Lite with extended thinking; **needs a cookie** |
 | `gemini-4-hydrogen-thinking` | 4 Hydrogen with extended thinking: High tier with `reasoning_content` on paid accounts, normal tier only on free accounts. **Needs a cookie** |
-| `gemini-4-neon-thinking` | 4 Neon with extended thinking (High tier), with `reasoning_content`. **Needs a PAID/Ultra account cookie**. `gemini-3.1-pro-thinking` is the legacy name |
+| `gemini-4-neon-thinking` | 4 Neon with extended thinking. **Currently answers at the normal tier**, for the same reason as Carbon (see below). **Needs a PAID/Ultra account cookie**. `gemini-3.1-pro-thinking` is the legacy name |
 | `gemini-3.8-flash-thinking` | Legacy name, same as `gemini-4-hydrogen-thinking` (`gemini-3.7-flash-thinking` is an alias) |
 | `gemini-4-argon-thinking` | Carbon with extended thinking. **Currently answers at the normal tier**: the request parameter that keeps Carbon from hanging also disables the thinking tier, and the two can't be combined yet. **Needs a PAID/Ultra account cookie** |
 | `gemini-4-argon-thinking-medium` | Carbon at the Medium thinking tier (upstream Medium, no `reasoning_content`); **needs a PAID/Ultra account cookie** (the request carries the same parameter as above; whether Medium still takes effect is unverified) |
@@ -374,7 +394,7 @@ a paid account's picker now lists **Auto (3.5 Flash-Lite) / 4 Hydrogen / 4 Neon 
 | `gemini-canvas` | Canvas: generates an interactive HTML document (returned inline as a ```html block); **needs a cookie** |
 | `gemini-video` | Video generation (async, tens of seconds to a few minutes); base64 MP4 output; **needs a Pro/paid account** (free accounts are refused by the upstream content policy) |
 
-With `strict_model` enabled, the names from before and after the upstream renames accept each other: `gemini-3.6-flash` / `gemini-3.8-flash` accept `4 Hydrogen`, `gemini-4-argon` accepts `4 Carbon`, `gemini-4-carbon` also accepts `4 Argon`, and `gemini-3.1-pro` / `gemini-4-neon` accept both `3.1 Pro` and `4 Neon`; an explicit `gemini-4-hydrogen` request only accepts `4 Hydrogen`. An anonymous `gemini-3.6-flash` request gets 3.5 Flash-Lite, which `strict_model` treats as a downgrade. Hydrogen exposes the web app's normal and extended/High tiers, not the official API's `xhigh` tier.
+With `strict_model` enabled, the names from before and after the upstream renames accept each other: `gemini-3.6-flash` / `gemini-3.8-flash` accept `4 Hydrogen`, `gemini-4-argon` accepts `4 Carbon`, `gemini-4-carbon` also accepts `4 Argon`, and `gemini-3.1-pro` / `gemini-4-neon` accept both `3.1 Pro` and `4 Neon`; an explicit `gemini-4-hydrogen` request only accepts `4 Hydrogen`. When Auto sends an anonymous `gemini-3.6-flash` request to 3.5 Flash-Lite, `strict_model` treats it as a downgrade; so does a `gemini-3.5-flash-lite` request on a free account's cookie, which gets 4 Hydrogen. Hydrogen exposes the web app's normal and extended/High tiers, not the official API's `xhigh` tier.
 
 Without a cookie, `/v1/models` returns only `gemini-3.6-flash` and `gemini-3.5-flash-lite`, and asking for a login-only model fails with an explanation. An anonymous request for one is always silently downgraded to 3.5 Flash-Lite — better to fail at model selection than to hand back a reply that "succeeded" but isn't that model.
 
@@ -413,7 +433,7 @@ you do want to bill for it.
 
 ### Known capability boundaries
 
-Anonymous calls (no cookie) only reach 3.5 Flash-Lite plus Gemini's built-in web search. Login-only models are silently downgraded to 3.5 Flash-Lite anonymously, which is why they aren't exposed at all in that case.
+Anonymous calls (no cookie) get 3.5 Flash-Lite (the default model goes through Auto and sometimes lands on 4 Hydrogen) plus Gemini's built-in web search. Login-only models are silently downgraded to 3.5 Flash-Lite anonymously, which is why they aren't exposed at all in that case.
 
 Attaching a cookie additionally unlocks **4 Hydrogen**, **the extended-thinking (`-thinking`) variants**, **image / video input**, **a longer context** (over-long conversations are sent as a text attachment, see below), and **image generation (`gemini-image`), music (`gemini-music`), canvas (`gemini-canvas`), video generation (`gemini-video`, needs a Pro account)**.
 
@@ -452,11 +472,11 @@ Saving takes effect **immediately**, no restart. Values live in the database and
 | Prompt byte cap | over the cap: with a cookie the history is sent as a text attachment (usable length up to ~160,000 bytes), without one the request is rejected with 400 `context_length_exceeded`. Neither path truncates silently. Counted in UTF-8 bytes (the upstream limit is byte-based, not token-based), default 128000. 0 = unlimited |
 | Multi-turn (`multi_turn`) | Off by default. The client resends full history each turn. The gateway matches the longest known history prefix within the same model, tool configuration and request scope, reuses the Gemini conversation, and sends all new user messages or tool results. Supports plain chat, function calling and batches of tool results; image input and media models use independent requests. State stays in process memory and expires after 90 idle minutes or a restart. Does not enlarge the model's context window or report Google's model cache hits. |
 | Auto-delete conversation (`auto_delete_conversation`) | off by default. When on, each finished request deletes the conversation it left on gemini.google.com, so signed-in accounts don't pile them up. Signed-in only; async best-effort, a failed delete doesn't affect the response. |
-| Temporary chat (`temporary_chat`) | off by default. When on, uses Gemini web's native **Temporary Chat** (`inner[45]=1`): the conversation never enters the account's chat list and isn't used for model training — cleaner than auto-delete, and it saves that extra delete request. Only meaningful signed-in; automatically inactive when server-side multi-turn is on (a temporary chat leaves no list entry, while multi-turn relies on the server keeping the conversation). |
+| Temporary chat (`temporary_chat`) | off by default. When on, uses Gemini web's native **Temporary Chat** (`inner[45]=1`): the conversation never enters the account's chat list and isn't used for model training — cleaner than auto-delete, and it saves that extra delete request. Only meaningful signed-in; automatically inactive when server-side multi-turn is on (a temporary chat leaves no list entry, while multi-turn relies on the server keeping the conversation). Video and music are the exception: a temporary chat's history can't be read back, and their files can only be fetched from it, so these requests create a normal conversation and delete it once the files are retrieved. |
 | Full-size image download (`image_upscale`) | off by default. When on, generated images are fetched the way the web app's Download button does: upscaled 2× in each dimension on Ultra accounts, the original (not recompressed) file on other accounts. One extra request per image; falls back to the default image if it fails. See "Image & music" above. |
 | Anonymous-first (`anon_first`) | off by default. When on, requests that don't need a signed-in session (plain text, no thinking, no tool, no image) go out anonymously without consuming a cookie account, saving account quota; only 4 Hydrogen / 4 Neon / 4 Carbon / extended thinking / image gen / file upload etc. pick an account. When off, any request uses an account as long as the pool has one. |
 | Strict model check (`strict_model`) | off by default. When an account runs out of quota for a tier, upstream doesn't error — it silently switches to a weaker model and still returns 200. When on, if the model the server reports differs from the one requested, the downgraded answer is not treated as a success: the request retries on the next account, and if the whole pool is downgraded it returns `429 insufficient_quota` (`code: model_downgraded`, with `Retry-After`). For streaming this is decided before the first token is sent, so you never get half an answer followed by an error. Media models (image/music/video/canvas) are not checked. |
-| Downgrade cooldown (`strict_model_cooldown_min`) | Works with strict model check: how long a downgraded account rests for that model before being used again. Default 300 minutes (web usage is counted over a 5-hour window). 0 = do not remember, retry on every request. |
+| Downgrade cooldown (`strict_model_cooldown_min`) | Works with strict model check: how long a downgraded account rests for that model before being used again. Default 300 minutes (web usage is counted over a 5-hour window). On a downgrade the account usage is also checked once; if the 5-hour or weekly quota is actually used up, the cooldown runs until that quota resets instead. 0 = do not remember, retry on every request. |
 | Retry attempts / retry delay / upstream timeout | |
 | Retry after timeout (`retry_on_timeout`) | on by default. When off, a request that hits the upstream timeout without finishing fails right away instead of being resent up to the retry count: a resend usually times out again, so one request can otherwise wait up to "timeout × retry attempts", which reaches 10+ minutes with very long inputs or slow models such as Carbon. Other failures (empty response, failure reply, etc.) are still retried. |
 | Stream keepalive (`stream_keepalive_sec`) | 0 (off) by default. When a streaming request has written nothing to the client for this many seconds, send a keepalive so an nginx / Cloudflare / newapi layer in front doesn't answer 504 for an idle connection. 15 is a good value. The two OpenAI endpoints send an SSE comment line `: ping` (clients ignore it per the SSE spec); `/v1beta` sends an empty text chunk (Google's SDK does not accept comment lines). **Trade-off**: a keepalive has to open the stream (HTTP 200) first, so a later failure can only be reported inside the stream instead of as a 502/429 status, which affects clients that switch channels on status codes; requests that fail within seconds are unaffected. It does nothing for non-streaming requests; for those, raise the timeout of the layer in front. |
@@ -759,7 +779,7 @@ spread requests across exits with the proxy pool rather than adding accounts.
 
 ### What do I get with a free account versus Pro / paid?
 
-Anonymous (no cookie): `gemini-3.6-flash` and `gemini-3.5-flash-lite`, web search included; both are actually 3.5 Flash-Lite.
+Anonymous (no cookie): `gemini-3.6-flash` and `gemini-3.5-flash-lite`, web search included. The former goes through the web app's Auto (4 Hydrogen or 3.5 Flash-Lite per question); the latter is always 3.5 Flash-Lite.
 A free account's cookie additionally unlocks 4 Hydrogen (`gemini-4-hydrogen`; `gemini-3.6-flash` / `gemini-3.8-flash` land on it too), the `-thinking` variants (no High tier on free accounts),
 image / video input, image generation, music and canvas.
 A paid account additionally unlocks 4 Neon (`gemini-4-neon` / `gemini-3.1-pro`), 4 Carbon (`gemini-4-carbon` / `gemini-4-argon`), Hydrogen's High thinking tier,
@@ -810,7 +830,7 @@ Not hanging comes first until a way to have both is found.
 ### What about 3.1 Pro? Can I use Gemini 4 Neon?
 
 3.1 Pro's slot is now **4 Neon** (described as "Deeper analysis" in the web app). The model is `gemini-4-neon`, with
-`gemini-4-neon-thinking` for thinking (High tier, with `reasoning_content`); the old names `gemini-3.1-pro` / `-thinking` still work
+`gemini-4-neon-thinking` for thinking (currently the normal tier: on paid accounts Neon almost always hangs without the anti-hang parameter, and with it there is no High tier, same as Carbon); the old names `gemini-3.1-pro` / `-thinking` still work
 and use the same route. It needs a cookie from a paid / Ultra account, with the same condition as Carbon: the account must show
 "4 Neon" in the model picker on gemini.google.com.
 
