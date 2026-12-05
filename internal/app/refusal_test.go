@@ -54,21 +54,34 @@ func TestGeminiRefusalDetection(t *testing.T) {
 		"`https://gemini.google/policy-guidelines/`",
 		"链接：HTTP://GEMINI.GOOGLE/POLICY-GUIDELINES/",
 		strings.Repeat("长回复", 1000) + " https://gemini.google/policy-guidelines/",
+		"gemini.google",
+		"See gemini.google for details.",
+		"https://gemini.google/a/different/path?x=1#section",
+		"gemini.google:8443/path",
+		"[link](https://gemini.google/another-path)",
+		"GEMINI.GOOGLE",
+		"x.gemini.google",
+		"The sentence ends with gemini.google.",
+		"gemini.google/",
+		"gemini.google/policy-guidelines-other",
+		"gemini.google/policy-guidelines.other",
+		"gemini.google/policy-guidelines/other",
+		"gemini.google/policy-guidelines/other?x=1",
+		"gemini.google/policy-guidelines.html",
 	}
 	for _, s := range yes {
 		if !isGeminiRefusal(s) {
-			t.Errorf("missed policy URL: %s", s)
+			t.Errorf("missed gemini.google domain: %s", s)
 		}
 	}
 	no := []string{
 		"正常回复", "I can't tell from this picture.",
-		"Sorry, I cannot help with this request.", // Without the link, do not infer a refusal.
+		"Sorry, I cannot help with this request.", // Without the domain, do not infer a refusal.
 		"Sorry, I cannot help: https://gemini.google.evil.test/policy-guidelines/",
-		"Sorry, I cannot help: https://gemini.google/policy-guidelines-other",
-		"Sorry, I cannot help: https://gemini.google/policy-guidelines.other",
-		"Sorry, I cannot help: https://gemini.google/policy-guidelines/other",
-		"https://gemini.google/policy-guidelines/other?x=1",
-		"https://gemini.google/policy-guidelines.html",
+		"https://gemini.google.com/",
+		"https://notgemini.google/",
+		"https://gemini.googlex/",
+		"https://gemini.google.evil.test/",
 		"https://example.com/policy-guidelines/",
 	}
 	for _, s := range no {
