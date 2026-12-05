@@ -7,21 +7,20 @@ import (
 	"strings"
 )
 
-// The single opt-in switch is deliberately link-only: wording, language,
-// quotation markers and reply length do not affect detection. Require the
-// actual policy URL, not a similarly named host or a different path.
-var refusalPolicyLink = regexp.MustCompile(`(?i)https?://gemini\.google/policy-guidelines/?(?:[?#][^\s)<>"'“”‘’\x60\]}]*)?(?:$|[\s)<>"'“”‘’\x60\]}]|[.,;:，。；：](?:$|[\s)<>"'“”‘’\x60\]}]))`)
+// Match Gemini's refusal domain regardless of URL scheme, path, or surrounding
+// wording, while excluding lookalike domains such as gemini.google.com.
+var refusalDomain = regexp.MustCompile(`(?i)(^|[^a-z0-9-])gemini\.google($|[^a-z0-9.-]|\.($|[^a-z0-9-]))`)
 
 const geminiRefusalCode = "upstream_refusal"
 
 type GeminiRefusalError struct{}
 
 func (*GeminiRefusalError) Error() string {
-	return "upstream_refusal: Gemini response contains its official policy URL"
+	return "upstream_refusal: Gemini response contains the gemini.google domain"
 }
 
 func isGeminiRefusal(text string) bool {
-	return refusalPolicyLink.MatchString(text)
+	return refusalDomain.MatchString(text)
 }
 
 func isGeminiRefusalError(err error) bool {
