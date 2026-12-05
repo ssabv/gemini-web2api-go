@@ -3,13 +3,8 @@ package app
 import (
 	"errors"
 	"net/http"
-	"regexp"
 	"strings"
 )
-
-// Match Gemini's refusal domain regardless of URL scheme, path, or surrounding
-// wording, while excluding lookalike domains such as gemini.google.com.
-var refusalDomain = regexp.MustCompile(`(?i)(^|[^a-z0-9-])gemini\.google($|[^a-z0-9.-]|\.($|[^a-z0-9-]))`)
 
 const geminiRefusalCode = "upstream_refusal"
 
@@ -20,7 +15,7 @@ func (*GeminiRefusalError) Error() string {
 }
 
 func isGeminiRefusal(text string) bool {
-	return refusalDomain.MatchString(text)
+	return strings.Contains(strings.ToLower(text), "gemini.google")
 }
 
 func isGeminiRefusalError(err error) bool {
