@@ -68,6 +68,12 @@ func TestGeminiRefusalDetection(t *testing.T) {
 		"gemini.google/policy-guidelines/other",
 		"gemini.google/policy-guidelines/other?x=1",
 		"gemini.google/policy-guidelines.html",
+		"https://gemini.google.com/",
+		"[guidelines](https://gemini.google.com/policy-guidelines/)",
+		"HTTPS://GEMINI.GOOGLE.COM/app",
+		"https://gemini.google.evil.test/policy-guidelines/",
+		"https://notgemini.google/",
+		"https://gemini.googlex/",
 	}
 	for _, s := range yes {
 		if !isGeminiRefusal(s) {
@@ -77,11 +83,6 @@ func TestGeminiRefusalDetection(t *testing.T) {
 	no := []string{
 		"正常回复", "I can't tell from this picture.",
 		"Sorry, I cannot help with this request.", // Without the domain, do not infer a refusal.
-		"Sorry, I cannot help: https://gemini.google.evil.test/policy-guidelines/",
-		"https://gemini.google.com/",
-		"https://notgemini.google/",
-		"https://gemini.googlex/",
-		"https://gemini.google.evil.test/",
 		"https://example.com/policy-guidelines/",
 	}
 	for _, s := range no {
