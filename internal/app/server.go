@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
-const Version = "4.34.1"
+const Version = "4.37.0"
 
 func writeJSON(w http.ResponseWriter, status int, data interface{}) {
 	body, _ := json.Marshal(data)
@@ -131,8 +132,6 @@ func rejectUnsupported(req map[string]interface{}, messages []map[string]interfa
 	return nil
 }
 
-var generateGeminiFiles = streamGenerateWithFiles
-
 func callGemini(prompt, latest string, mc ModelConfig, tools []map[string]interface{},
 	images []pendingUpload, onDelta, onReasoning func(string)) (string, []ToolCall, *StreamResult, error) {
 	return callGeminiChecked(prompt, latest, mc, tools, images, onDelta, onReasoning, rtCfg().RefusalAsError)
@@ -142,6 +141,10 @@ func callGemini(prompt, latest string, mc ModelConfig, tools []map[string]interf
 // cannot disagree with the decision to send streaming headers or keepalive.
 func callGeminiChecked(prompt, latest string, mc ModelConfig, tools []map[string]interface{},
 	images []pendingUpload, onDelta, onReasoning func(string), checkRefusal bool) (string, []ToolCall, *StreamResult, error) {
+	var emitted atomic.Bool
+	if imageFallbackEligible(mc) {
+		onDelta, onReasoning = noteEmitted(onDelta, &emitted), noteEmitted(onReasoning, &emitted)
+	}
 	checked := newCheckedChatOutput(checkRefusal, mc, onDelta, onReasoning)
 	if checked != nil {
 		if onDelta != nil {
@@ -151,8 +154,12 @@ func callGeminiChecked(prompt, latest string, mc ModelConfig, tools []map[string
 			onReasoning = func(s string) { checked.reasoning.WriteString(s) }
 		}
 	}
-	res, err := generateGeminiFiles(prompt, latest, mc, images, onDelta, onReasoning)
+	res, err := generateWithFiles(prompt, latest, mc, images, onDelta, onReasoning)
 	if err != nil {
+		if shouldImageFallback(mc, err, emitted.Load()) {
+			text, fres, ferr := imageFallback(prompt, latest, images, res, err)
+			return text, nil, fres, ferr
+		}
 		// res 非 nil：失败时它只带归属（哪个号 / 哪个出口），给 recordRequest 用
 		return "", nil, res, err
 	}
@@ -294,6 +301,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]interface{}{"error": map[string]string{"message": err.Error()}})
 		return
 	}
+	modelCfg = withThinking(modelName, modelCfg, effortThinking(getStr(req, "reasoning_effort")))
 
 	messagesRaw, _ := req["messages"].([]interface{})
 	var messages []map[string]interface{}
@@ -510,10 +518,12 @@ func remainingOf(full, emitted string) string {
 	if strings.HasPrefix(full, emitted) {
 		return full[len(emitted):]
 	}
-	// 前缀对不上（上游中途改写过），已发的收不回，不再补发以免重复。
-	logf("[stream] 收尾补发放弃：已发内容不是最终正文的前缀（已发 %d 字节，最终 %d 字节，公共前缀 %d 字节）",
-		len(emitted), len(full), commonPrefixLen(full, emitted))
-	return ""
+	// 前缀对不上（上游中途改写过）：已发的收不回，从对齐点接着补发，只差改写那几个字，
+	// 不整段丢（#135）。
+	resume, cp, cost := resyncOffset(emitted, full)
+	logf("[stream] 收尾：已发内容不是最终正文的前缀，从对齐点续发（已发 %d 字节，最终 %d 字节，公共前缀 %d 字节，续发点 %d，对齐代价 %d）",
+		len(emitted), len(full), cp, resume, cost)
+	return full[resume:]
 }
 
 // handleResponses implements OpenAI's /v1/responses (Codex CLI format).
@@ -538,6 +548,9 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSON(w, 400, map[string]interface{}{"error": map[string]string{"message": err.Error()}})
 		return
+	}
+	if rp, ok := req["reasoning"].(map[string]interface{}); ok {
+		modelCfg = withThinking(modelName, modelCfg, effortThinking(getStr(rp, "effort")))
 	}
 
 	messages := responsesToMessages(req)
